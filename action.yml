@@ -1,0 +1,44 @@
+name: Lost Teddy Schema Drift Watch
+description: Compare two local OpenAPI 3 JSON contracts and fail CI on declared breaking changes
+branding:
+  icon: git-pull-request
+  color: blue
+inputs:
+  old:
+    description: Baseline OpenAPI JSON relative to the checked-out repository
+    required: true
+  new:
+    description: Candidate OpenAPI JSON relative to the checked-out repository
+    required: true
+  fail-on-unknown:
+    description: Also block when compatibility requires manual review (true or false)
+    required: false
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Compare local OpenAPI contracts
+      shell: bash
+      env:
+        SDW_OLD: ${{ inputs.old }}
+        SDW_NEW: ${{ inputs.new }}
+        SDW_STRICT: ${{ inputs.fail-on-unknown }}
+      run: |
+        set -euo pipefail
+        root=$(realpath -- "$GITHUB_WORKSPACE")
+        resolve_file() {
+          local input="$1" target
+          [[ "$input" != /* && -f "$root/$input" ]] || { echo 'Expected a repository-relative JSON file' >&2; return 3; }
+          target=$(realpath -- "$root/$input")
+          [[ "$target" == "$root/"* ]] || { echo 'Input resolves outside checkout' >&2; return 3; }
+          printf '%s' "$target"
+        }
+        baseline=$(resolve_file "$SDW_OLD")
+        candidate=$(resolve_file "$SDW_NEW")
+        args=()
+        case "$SDW_STRICT" in
+          true) args+=(--fail-on-unknown);;
+          false) ;;
+          *) echo 'fail-on-unknown must be true or false' >&2; exit 3;;
+        esac
+        python3 -I "$GITHUB_ACTION_PATH/schema_drift_watch/watch.py" "$baseline" "$candidate" "${args[@]}"
